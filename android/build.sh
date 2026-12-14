@@ -5,7 +5,9 @@
 set -e
 cd "$(dirname "$0")"
 docker build -q -t watchening-android-build . > /dev/null
-run() { docker run --rm -u "$(id -u):$(id -g)" -e GRADLE_USER_HOME=/src/.gradle-home -v "$PWD":/src watchening-android-build "$@"; }
+# HOME=/tmp: the Android plugin writes ~/.android, and most user ids (such as
+# GitHub's runner, 1001) have no home in the image
+run() { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GRADLE_USER_HOME=/src/.gradle-home -v "$PWD":/src watchening-android-build "$@"; }
 
 # The signing key. Android only installs an update signed with the same key
 # as the installed app, so the first build makes one and keeps it here
