@@ -15,6 +15,7 @@ than Android's built-in WebView, because GeckoView can run browser extensions.
   - **Reload App (Clear Cache)** clears the network and image caches and
     reloads. You stay signed in, and your settings are kept.
   - **Change Server Address**.
+  - **Check for App Updates** (see [Updates](#updates)).
 - **Back** works as it does in the site. Press it twice to leave the app.
 - **Game controllers** (Xbox, PlayStation and similar, Bluetooth or USB) work
   alongside the remote. The app turns them into the keys a remote sends:
@@ -37,9 +38,11 @@ than Android's built-in WebView, because GeckoView can run browser extensions.
 
 ## Install
 
-Copy the APK for your box's CPU type from `dist/` to the box and open it. You
-may first need to allow installs from the file manager you use, under the
-box's security settings.
+Download the APK for your box's CPU type from the
+[releases](https://github.com/SlopHobbyist/watchening/releases) (the ones
+tagged `android-v…`), or build your own into `dist/`. Copy it to the box and
+open it. You may first need to allow installs from the file manager you use,
+under the box's security settings.
 
 | APK | For |
 |-----|-----|
@@ -52,6 +55,56 @@ needs Fire OS 7 or newer (Android 9), since GeckoView needs Android 8.0.
 
 From a computer with `adb`: `adb install -r dist/watchening-armeabi-v7a.apk`.
 
+## Updates
+
+The app checks the GitHub releases when it comes to the front, at most every
+6 hours, and from **Settings › Options › Check for App Updates**. When a
+release is newer than the app, it asks: **Install**, **Later** (asks again in 6
+hours) or **Skip This Version**.
+
+**Install** downloads the APK for the CPU type installed, and Android replaces
+the app in place. Sign-in and settings are kept. The first time, Android asks
+for permission to let Watchening install apps. The app opens that settings page
+(Install unknown apps): turn Watchening on and press Back, and the download
+starts. Android then shows its own *Do you want to update this app?* screen.
+After an update the app closes: open it again. (Android doesn't let an app
+that isn't on screen open itself.)
+
+- Android installs an update only when it's signed with the same key as the
+  installed app ([the signing key](#the-signing-key)). A release signed with
+  another key fails with a message saying so.
+- The 1.0 build (from before updates) can't check for updates. Install a
+  release over it once, by hand. That works if the release was signed with the
+  key that built it.
+- Builds made with `./build.sh` are version `dev`, so the app offers them any
+  release. To check a different repository's releases, or none, build with
+  `-Pwatchening.updateRepo=owner/repo` or `-Pwatchening.updateRepo=`.
+
+### Releasing
+
+`.github/workflows/android.yml` builds, signs and publishes a release when you
+push a tag named `android-v<major>.<minor>.<patch>`:
+
+```sh
+git tag android-v1.1.0 && git push origin android-v1.1.0
+```
+
+The version comes from the tag (minor and patch under 100), and each release
+must be higher than the last. The release notes list the commit messages that
+touched `android/` since the last release. Edit them on GitHub afterwards if
+you like: the app shows the part above the `---` line.
+
+The workflow needs the signing key, as two repository secrets (Settings ›
+Secrets and variables › Actions):
+
+| Secret | Value |
+|--------|-------|
+| `ANDROID_KEYSTORE` | `base64 -w0 release.jks` |
+| `ANDROID_KEYSTORE_PROPERTIES` | the whole of `keystore.properties` |
+
+Without them the workflow stops, rather than publish APKs that boxes couldn't
+install over the app they have.
+
 ## Build
 
 You only need Docker. The build runs in a container with the JDK, Android SDK
@@ -62,7 +115,8 @@ and Gradle (see `Dockerfile`):
 ./build.sh -Pwatchening.url=https://tv.example.com  # opens this server straight away
 ```
 
-APKs land in `dist/`. The first build downloads about 1.5 GB (the SDK and
+APKs land in `dist/`. Add `-Pwatchening.version=1.2.3` to set the version
+(releases get it from their tag). The first build downloads about 1.5 GB (the SDK and
 GeckoView) and takes a few minutes. Later builds take under a minute.
 
 ### The signing key
@@ -86,8 +140,8 @@ keyPassword=...
 - The app adds `WatcheningTV/<version>` to the end of its user agent. The site
   checks for it (`U.app` in `webui/js/util.js`) to show the extra rows and to
   turn on its TV Back-button handling.
-- The site asks the app to do things by going to `watchening-app:reload` or
-  `watchening-app:server` (`U.appAction`). The app catches these before
+- The site asks the app to do things by going to `watchening-app:reload`,
+  `watchening-app:server` or `watchening-app:update` (`U.appAction`). The app catches these before
   they load. It acts on them only when they come from the server's own pages
   or its own error page.
 

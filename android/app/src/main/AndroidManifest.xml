@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- voice search -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- installing its own updates from GitHub (Updater.java) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- runs on Android TV boxes, and on phones, tablets and plain Android boxes -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -32,5 +34,8 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- the package installer's answer to an update -->
+        <receiver android:name=".Updater$Status" android:exported="false" />
     </application>
 </manifest>

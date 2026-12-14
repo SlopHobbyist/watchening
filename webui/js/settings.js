@@ -259,7 +259,13 @@
         info: { title: "Change Server Address", desc: "The address of the Watchening server this TV app opens." },
         act: ask("server"),
       },
-    ];
+      // the first app (1.0) can't update itself
+      !/\bWatcheningTV\/1\.0(\s|$)/.test(navigator.userAgent) && {
+        text: "Check for App Updates",
+        info: { title: "Check for App Updates", desc: "Looks for a newer version of this TV app, and offers to install it. The app also checks by itself every few hours." },
+        act: ask("update"),
+      },
+    ].filter(Boolean);
   }
 
   /** Saving settings on the server (sync.js): on or off for this TV. */

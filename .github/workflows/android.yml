@@ -1,0 +1,81 @@
+# Builds the Android TV app and publishes it as a GitHub release, which the
+# app finds and offers to install (android/app/src/main/java/.../Updater.java).
+#
+# Release: push a tag named android-v<major>.<minor>.<patch>, for example
+#   git tag android-v1.1.0 && git push origin android-v1.1.0
+# The version comes from the tag (minor and patch under 100), and each release
+# must be higher than the one before or the app won't offer it.
+#
+# Needs two repository secrets (Settings › Secrets and variables › Actions)
+# holding the signing key, because Android only installs an update signed with
+# the same key as the app already installed:
+#   ANDROID_KEYSTORE             base64 of android/release.jks  (base64 -w0 android/release.jks)
+#   ANDROID_KEYSTORE_PROPERTIES  the whole of android/keystore.properties
+name: Android release
+
+on:
+  push:
+    tags: ['android-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the release notes list commits since the last release
+
+      - name: Version
+        id: version
+        run: |
+          v="${GITHUB_REF_NAME#android-v}"
+          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]{1,2}(\.[0-9]{1,2})?$'; then
+            echo "::error::Tag $GITHUB_REF_NAME should look like android-v1.2.3"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PROPERTIES: ${{ secrets.ANDROID_KEYSTORE_PROPERTIES }}
+        run: |
+          # never fall back to a new or debug key: boxes couldn't install the update
+          if [ -z "$KEYSTORE" ] || [ -z "$PROPERTIES" ]; then
+            echo "::error::Set the ANDROID_KEYSTORE and ANDROID_KEYSTORE_PROPERTIES secrets (see this file's top)"; exit 1
+          fi
+          umask 077
+          printf '%s\n' "$PROPERTIES" > android/keystore.properties
+          store=$(sed -n 's/^storeFile=//p' android/keystore.properties | tr -d '\r')
+          echo "$KEYSTORE" | base64 -d > "android/${store:-release.jks}"
+
+      - uses: actions/cache@v4
+        with:
+          path: android/.gradle-home
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      - name: Build
+        run: android/build.sh -Pwatchening.version=${{ steps.version.outputs.version }}
+
+      - name: Release notes
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'android-v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          git log --no-merges --format='- %s' ${prev:+"$prev.."}"$GITHUB_REF_NAME" -- android > notes.md
+          [ -s notes.md ] || echo "- Rebuilt" > notes.md
+          # the app shows the notes above the --- line
+          cat >> notes.md <<'EOF'
+
+          ---
+          Install the APK for your box's CPU type: armeabi-v7a if unsure (see android/README.md). After that, the app offers new releases itself.
+          EOF
+          cat notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" android/dist/*.apk \
+            --title "Android TV app ${{ steps.version.outputs.version }}" --notes-file notes.md

@@ -12,6 +12,18 @@ val keystoreProps = Properties().apply {
 }
 val defaultUrl = (findProperty("watchening.url") as String?).orEmpty()
 
+// The version comes from the release tag (android-v1.2.3 → -Pwatchening.version=1.2.3,
+// see .github/workflows/android.yml). The version code is 1.2.3 → 10203: the
+// app works out a release's code from its tag the same way (Updater.code).
+// Local builds are "dev", code 1, so the app offers them any release.
+val appVersion = (findProperty("watchening.version") as String?).orEmpty().ifEmpty { "dev" }
+val appVersionCode = if (appVersion == "dev") 1 else
+    Regex("""(\d+)\.(\d{1,2})(?:\.(\d{1,2}))?""").matchEntire(appVersion)?.destructured
+        ?.let { (a, b, c) -> a.toInt() * 10000 + b.toInt() * 100 + (c.toIntOrNull() ?: 0) }
+        ?: throw GradleException("watchening.version must look like 1.2.3 (minor and patch under 100), not $appVersion")
+// Where the app looks for updates: a GitHub repository's releases. Empty: never look.
+val updateRepo = (findProperty("watchening.updateRepo") as String?).orEmpty()
+
 android {
     namespace = "io.github.slophobbyist.watchening"
     // GeckoView needs Android 17 QPR2's APIs to compile against
@@ -24,9 +36,10 @@ android {
         applicationId = "io.github.slophobbyist.watchening"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         buildConfigField("String", "DEFAULT_URL", "\"${defaultUrl.replace("\"", "")}\"")
+        buildConfigField("String", "UPDATE_REPO", "\"${updateRepo.replace("\"", "")}\"")
     }
 
     buildFeatures {

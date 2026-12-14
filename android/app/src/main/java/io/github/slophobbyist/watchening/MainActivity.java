@@ -56,6 +56,7 @@ import java.util.Locale;
  * watchening-app:<action> (see {@link #appAction}):
  *   watchening-app:reload  clear the caches and reload the page
  *   watchening-app:server  change the server address
+ *   watchening-app:update  check GitHub for a newer app (see {@link Updater})
  *
  * Game controllers act as a TV remote: see {@link #dispatchKeyEvent}.
  */
@@ -74,11 +75,13 @@ public class MainActivity extends Activity {
     private boolean mCanGoBack;
     private long mLastBack;
     private PermissionDelegate.Callback mPermCallback;
+    private Updater mUpdater;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         mPrefs = getSharedPreferences("watchening", MODE_PRIVATE);
+        mUpdater = new Updater(this, mPrefs);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         mView = new GeckoView(this);
@@ -216,6 +219,7 @@ public class MainActivity extends Activity {
         switch (action) {
             case "reload": reload(); break;
             case "server": askServer(false); break;
+            case "update": mUpdater.check(true); break;
             default: Log.w(TAG, "unknown app action " + action);
         }
     }
@@ -387,6 +391,7 @@ public class MainActivity extends Activity {
         super.onResume();
         hideSystemBars();
         mSession.setActive(true);
+        mUpdater.onResume(server() != null); // not over the first launch's server question
     }
 
     @Override
