@@ -16,6 +16,21 @@ than Android's built-in WebView, because GeckoView can run browser extensions.
     reloads. You stay signed in, and your settings are kept.
   - **Change Server Address**.
 - **Back** works as it does in the site. Press it twice to leave the app.
+- **Game controllers** (Xbox, PlayStation and similar, Bluetooth or USB) work
+  alongside the remote. The app turns them into the keys a remote sends:
+
+  | Controller | Does |
+  |------------|------|
+  | D-pad, left stick | arrows (hold to repeat) |
+  | A | OK (opens the player controls) |
+  | B | Back |
+  | X | subtitles on/off |
+  | Y | guide |
+  | LB / RB | channel down / up (page up / down in the guide) |
+  | LT / RT | rewind / fast forward 10 seconds |
+  | Menu (☰) | Settings |
+  | View | info |
+  | Stick click | play / pause |
 - **Voice search** asks for microphone permission the first time you use it.
 - If the server can't be reached, a page offers **Try Again** and
   **Change Server**.

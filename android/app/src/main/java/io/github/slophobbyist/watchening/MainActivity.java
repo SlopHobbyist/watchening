@@ -10,9 +10,16 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.util.Base64;
 import android.util.Log;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -49,6 +56,8 @@ import java.util.Locale;
  * watchening-app:<action> (see {@link #appAction}):
  *   watchening-app:reload  clear the caches and reload the page
  *   watchening-app:server  change the server address
+ *
+ * Game controllers act as a TV remote: see {@link #dispatchKeyEvent}.
  */
 public class MainActivity extends Activity {
     private static final String TAG = "Watchening";
@@ -247,6 +256,130 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------- game controllers
+
+    /*
+     * A controller is a remote with more buttons. We turn its buttons and
+     * sticks into the keys the site already understands from a TV remote
+     * (the site needs nothing new), and so that typing in a field isn't
+     * disturbed, none of them is a letter:
+     *
+     *   A / stick click  OK / play-pause   D-pad, left stick  arrows
+     *   B                Back              LB / RB   channel down / up (page in the guide)
+     *   X                subtitles         LT / RT   rewind / fast forward 10 s
+     *   Y                guide             Menu      Settings    View   info
+     */
+
+    private static final long PAD_FIRST_REPEAT = 400, PAD_REPEAT = 100;
+    private static final float PAD_PUSH = 0.6f, PAD_RELEASE = 0.35f;
+
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+    private int mPadKey;      // the arrow the stick or hat is holding down, or 0
+    private int mPadRepeat;   // how many times it has repeated
+    private int mPadDevice;   // the controller holding it
+    private long mPadDownTime;
+    private boolean mPadLT, mPadRT;       // a trigger is pulled (axis)
+    private boolean mPadTriggerKeys;      // this controller's triggers are also buttons: ignore the axes
+
+    /** The key a controller button stands for, or 0 to leave it alone. */
+    private static int padButton(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_BUTTON_A: return KeyEvent.KEYCODE_DPAD_CENTER;
+            case KeyEvent.KEYCODE_BUTTON_X: return KeyEvent.KEYCODE_CAPTIONS;
+            case KeyEvent.KEYCODE_BUTTON_Y: return KeyEvent.KEYCODE_GUIDE;
+            case KeyEvent.KEYCODE_BUTTON_L1: return KeyEvent.KEYCODE_CHANNEL_DOWN;
+            case KeyEvent.KEYCODE_BUTTON_R1: return KeyEvent.KEYCODE_CHANNEL_UP;
+            case KeyEvent.KEYCODE_BUTTON_L2: return KeyEvent.KEYCODE_MEDIA_REWIND;
+            case KeyEvent.KEYCODE_BUTTON_R2: return KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+            case KeyEvent.KEYCODE_BUTTON_THUMBL:
+            case KeyEvent.KEYCODE_BUTTON_THUMBR: return KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+            case KeyEvent.KEYCODE_BUTTON_START: return KeyEvent.KEYCODE_SETTINGS;
+            case KeyEvent.KEYCODE_BUTTON_SELECT: return KeyEvent.KEYCODE_INFO;
+            default: return 0;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int code = e.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BUTTON_B) { // the remote's Back
+            if (e.getAction() == KeyEvent.ACTION_UP) back();
+            return true;
+        }
+        int to = padButton(code);
+        if (to == 0) return super.dispatchKeyEvent(e);
+        if (code == KeyEvent.KEYCODE_BUTTON_L2 || code == KeyEvent.KEYCODE_BUTTON_R2) mPadTriggerKeys = true;
+        return sendKey(e.getAction(), to, e.getRepeatCount(), e.getDownTime());
+    }
+
+    /** A key from a virtual keyboard: what the page sees when a remote sends it. */
+    private boolean sendKey(int action, int code, int repeat, long downTime) {
+        long now = SystemClock.uptimeMillis();
+        return super.dispatchKeyEvent(new KeyEvent(downTime, now, action, code, repeat, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD));
+    }
+
+    private void tapKey(int code) {
+        long now = SystemClock.uptimeMillis();
+        sendKey(KeyEvent.ACTION_DOWN, code, 0, now);
+        sendKey(KeyEvent.ACTION_UP, code, 0, now);
+    }
+
+    /** The D-pad (a hat), left stick and triggers. Held directions repeat like a held key. */
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if ((e.getSource() & InputDevice.SOURCE_CLASS_JOYSTICK) == 0 || e.getAction() != MotionEvent.ACTION_MOVE) {
+            return super.dispatchGenericMotionEvent(e);
+        }
+        float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        float sx = e.getAxisValue(MotionEvent.AXIS_X), sy = e.getAxisValue(MotionEvent.AXIS_Y);
+        float x = Math.abs(hx) >= Math.abs(sx) ? hx : sx;
+        float y = Math.abs(hy) >= Math.abs(sy) ? hy : sy;
+        float limit = mPadKey != 0 ? PAD_RELEASE : PAD_PUSH; // a held direction needs less to stay held
+        int key = 0;
+        if (Math.max(Math.abs(x), Math.abs(y)) >= limit) {
+            key = Math.abs(x) > Math.abs(y)
+                    ? (x < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT)
+                    : (y < 0 ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN);
+        }
+        padDirection(key, e.getDeviceId());
+
+        if (!mPadTriggerKeys) {
+            float l = Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float r = Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS));
+            boolean lt = l >= (mPadLT ? PAD_RELEASE : PAD_PUSH), rt = r >= (mPadRT ? PAD_RELEASE : PAD_PUSH);
+            if (lt && !mPadLT) tapKey(KeyEvent.KEYCODE_MEDIA_REWIND);
+            if (rt && !mPadRT) tapKey(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD);
+            mPadLT = lt;
+            mPadRT = rt;
+        }
+        return true;
+    }
+
+    private final Runnable mPadRepeater = new Runnable() {
+        @Override
+        public void run() {
+            if (mPadKey == 0) return;
+            if (InputDevice.getDevice(mPadDevice) == null) { padDirection(0, 0); return; } // unplugged while held
+            sendKey(KeyEvent.ACTION_DOWN, mPadKey, ++mPadRepeat, mPadDownTime);
+            mHandler.postDelayed(this, PAD_REPEAT);
+        }
+    };
+
+    /** The arrow now held (0 for none): press it, release the old one, repeat while held. */
+    private void padDirection(int key, int device) {
+        if (key == mPadKey) return;
+        mHandler.removeCallbacks(mPadRepeater);
+        if (mPadKey != 0) sendKey(KeyEvent.ACTION_UP, mPadKey, 0, mPadDownTime);
+        mPadKey = key;
+        if (key == 0) return;
+        mPadDevice = device;
+        mPadRepeat = 0;
+        mPadDownTime = SystemClock.uptimeMillis();
+        sendKey(KeyEvent.ACTION_DOWN, key, 0, mPadDownTime);
+        mHandler.postDelayed(mPadRepeater, PAD_FIRST_REPEAT);
+    }
+
     // ------------------------------------------------------------ lifecycle
 
     @Override
@@ -258,6 +391,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        padDirection(0, 0);
         mSession.setActive(false);
         super.onPause();
     }
